@@ -25,6 +25,7 @@
   --brand-cyan:     #58a6ff;
   --brand-teal:     #3fb950;
   --brand-mint:     #7ee787;
+  --accent:         #58a6ff;
 
   /* ── Agent Colors ───────────────────────────── */
   --agent-orchestrator: #a371f7;
@@ -51,6 +52,7 @@
 
   /* ── Glass / Orb Effects ────────────────────── */
   --bg-glass:       rgba(22,27,34,0.85);
+  --bg-primary:     rgba(22,27,34,0.85);
   --border-glass:   rgba(48,54,61,0.6);
   --blur-heavy:     24px;
   --orb-violet:     radial-gradient(ellipse 80% 60% at 20% 20%, rgba(163,113,247,0.08), transparent);
@@ -209,6 +211,84 @@ textarea {
 @keyframes radar-sweep {
   from { transform: rotate(0deg); }
   to   { transform: rotate(360deg); }
+}
+
+/* ── Bottom Navigation Bar ─────────────────────────────── */
+.bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 48px;
+  display: none;
+  z-index: var(--z-sticky);
+  background: var(--bg-primary, var(--bg-glass));
+  backdrop-filter: blur(var(--blur-heavy));
+  -webkit-backdrop-filter: blur(var(--blur-heavy));
+  border-top: 1px solid var(--border-glass);
+}
+
+.bottom-nav-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  min-height: 48px;
+  min-width: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: 400 var(--font-size-xs) var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: var(--letter-spacing-wide);
+  transition: color var(--transition-fast);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.bottom-nav-item .bottom-nav-icon {
+  font-size: 1.25rem;
+  line-height: 1;
+  margin-bottom: 1px;
+}
+
+.bottom-nav-item .bottom-nav-label {
+  font-size: 0.625rem;
+  line-height: 1;
+}
+
+.bottom-nav-item.active {
+  color: var(--accent, var(--brand-cyan));
+  border-top: 2px solid var(--accent, var(--brand-cyan));
+  padding-top: 2px;
+}
+
+.bottom-nav-item:not(.active) {
+  color: var(--text-muted);
+}
+
+.bottom-nav-item:not(.active):hover,
+.bottom-nav-item:not(.active):active {
+  color: var(--text-primary);
+}
+
+/* Mobile: bottom nav visible, top tabs hidden */
+@media (max-width: 767px) {
+  .nav-tabs       { display: none !important; }
+  .nav-hamburger  { display: none !important; }
+  .bottom-nav     { display: flex; }
+  .content        { padding-bottom: 64px; }
+}
+
+/* Desktop: top tabs visible, bottom nav hidden */
+@media (min-width: 768px) {
+  .nav-tabs       { display: flex; }
+  .nav-hamburger  { display: none; }
+  .bottom-nav     { display: none; }
+  .content        { padding-bottom: var(--space-6); }
 }
 
 /* ── SDLC Dashboard ──────────────────────────── */
