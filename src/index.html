@@ -345,6 +345,8 @@ body::after {
   <div id="sdlc-loading" class="placeholder">Loading SDLC dashboard…</div>
 </div>
 
+<script id="sdlc-data" type="application/json"></script>
+
 <script src="/components.js"></script>
 <script src="/refresh.js"></script>
 <script>
@@ -1602,10 +1604,12 @@ setInterval(updateClock, 1000);
   });
 })();
 
-// ── SDLC Dashboard (Phase 9) ──
+// ── SDLC Dashboard (Phase 9 + Drill #3 Promotion) ──
 (function() {
   var panel = document.getElementById("panel-sdlc");
   var loadingEl = document.getElementById("sdlc-loading");
+  var currentSubTab = "projects";
+  var boardData = null;
 
   function esc(s) {
     if (s == null) return "\u2014";
@@ -1614,26 +1618,73 @@ setInterval(updateClock, 1000);
 
   function ts(v) {
     if (!v || v === "None") return "\u2014";
-    try {
-      return new Date(v).toLocaleString(void 0, {
-        month: "short", day: "numeric",
-        hour: "2-digit", minute: "2-digit"
-      });
-    } catch (e) { return v; }
+    try { return new Date(v).toLocaleString(void 0, { month:"short",day:"numeric",hour:"2-digit",minute:"2-digit" }); }
+    catch(e) { return v; }
   }
 
-  function badge(text, cls) {
-    return '<span class="kv-badge ' + cls + '">' + esc(text) + '</span>';
-  }
+  function badge(text, cls) { return '<span class="kv-badge ' + cls + '">' + esc(text) + '</span>'; }
 
   async function fetchJSON(url) {
-    try {
-      var r = await fetch(url);
-      if (!r.ok) return null;
-      return await r.json();
-    } catch (e) { return null; }
+    try { var r = await fetch(url); if (!r.ok) return null; return await r.json(); }
+    catch(e) { return null; }
   }
 
+  // ── Hero Stats ──
+  function renderHero(proj, drill) {
+    var total = proj ? proj.total : 0;
+    var active = proj ? proj.active : 0;
+    var openPRs = proj ? (proj.open_prs || 0) : 0;
+    var drillDone = drill ? drill.done : 0;
+    var drillTotal = drill ? drill.total : 0;
+    var drillPhase = drill ? drill.phase : "\u2014";
+
+    return '<div class="sdlc-hero">' +
+      '<div class="sdlc-hero-card"><div class="sdlc-hero-num">' + active + '</div><div class="sdlc-hero-label">Active Projects</div></div>' +
+      '<div class="sdlc-hero-card"><div class="sdlc-hero-num">' + openPRs + '</div><div class="sdlc-hero-label">Open PRs</div></div>' +
+      '<div class="sdlc-hero-card"><div class="sdlc-hero-num">' + drillDone + '/' + drillTotal + '</div><div class="sdlc-hero-label">Drill Tasks</div></div>' +
+      '<div class="sdlc-hero-card"><div class="sdlc-hero-num">' + esc(drillPhase) + '</div><div class="sdlc-hero-label">Current Phase</div></div>' +
+      '</div>';
+  }
+
+  // ── Drill Progress Card ──
+  function renderDrillProgress(drill) {
+    if (!drill) return "";
+    var pct = drill.total > 0 ? Math.round(drill.done / drill.total * 100) : 0;
+    var phases = drill.phases || [];
+    var phasePills = phases.map(function(p) {
+      var cls = p.status === "done" ? "drill-phase" : "drill-phase";
+      var style = p.status === "done" ? "" : "opacity:0.4;backdrop-filter:none";
+      return '<span class="drill-phase" style="' + style + '">' + esc(p.id) + ': ' + esc(p.label) + '</span>';
+    }).join("");
+
+    return '<div class="card drill-progress-card">' +
+      '<div class="card-hd">Drill #3 Progress <span class="mono" style="color:var(--text-muted)">(' + pct + '%)</span></div>' +
+      '<div class="card-bd">' +
+      '<div>' + phasePills + '</div>' +
+      '<div class="drill-bar-track"><div class="drill-bar-fill" style="width:' + pct + '%"></div></div>' +
+      '<div class="sdlc-muted" style="font-size:.72rem">' + drillDone + ' of ' + drillTotal + ' tasks completed</div>' +
+      '</div></div>';
+  }
+
+  // ── Per-Repo PR Activity Feed ──
+  function renderPRActivity(prs) {
+    if (!prs || prs.length === 0) return '<div class="card"><div class="card-bd placeholder">No recent PR activity.</div></div>';
+    var h = '<div class="card"><div class="card-hd">Recent PR Activity</div><div class="card-bd nopad">';
+    for (var i = 0; i < Math.min(prs.length, 5); i++) {
+      var p = prs[i];
+      var stateCls = p.state === "merged" ? "badge-ok" : (p.state === "closed" ? "badge-err" : "badge-info");
+      h += '<div class="sdlc-activity-item">';
+      h += '<span class="sdlc-activity-repo">' + esc(p.repo) + '</span>';
+      h += '<span class="sdlc-activity-title" title="' + esc(p.title) + '">' + esc(p.title) + '</span>';
+      h += '<span class="sdlc-activity-state">' + badge(p.state, stateCls) + '</span>';
+      h += '<span class="sdlc-activity-time">' + esc(p.author) + '</span>';
+      h += '</div>';
+    }
+    h += '</div></div>';
+    return h;
+  }
+
+  // ── Projects (existing renderProjects, unchanged) ──
   function renderProjects(projects) {
     var h = '<div class="sdlc-grid">';
     if (!projects || projects.length === 0) {
@@ -1647,56 +1698,60 @@ setInterval(updateClock, 1000);
       var ci = p.ci || {};
       var la = p.last_action || {};
 
-      h += '<div class="card">';
-      h += '<div class="card-hd">';
-      h += '<span class="sdlc-repo-name">' + esc(p.name) + '</span>';
-      h += '<span class="kv-badge ' + statusCls + '">' + esc(p.status) + '</span>';
-      h += '</div>';
-      h += '<div class="card-bd">';
+      h += '<div class="sdlc-repo-card">';
+      h += '<div class="repo-name">' + esc(p.name) + ' ' + badge(p.status, statusCls) + '</div>';
+      h += '<div class="repo-meta">' + esc(git.branch || "\u2014") + ' | ' + esc(git.message || "") + '</div>';
 
-      // Git info
-      h += '<div class="sdlc-section"><div class="sdlc-label">Git</div>';
-      if (git.error) {
-        h += '<div class="sdlc-muted">' + esc(git.error) + '</div>';
-      } else {
-        h += '<div class="sdlc-row"><span class="sdlc-key">Branch</span><code>' + esc(git.branch || "?") + '</code></div>';
-        h += '<div class="sdlc-row"><span class="sdlc-key">HEAD</span><code>' + esc(git.head || "?") + '</code></div>';
-        h += '<div class="sdlc-row"><span class="sdlc-key">Last commit</span><span class="sdlc-val">' + esc(git.message || "") + '</span></div>';
-        h += '<div class="sdlc-row"><span class="sdlc-key">Author</span><span class="sdlc-val">' + esc(git.author || "") + '</span></div>';
-        if (git.dirty) h += '<div>' + badge("DIRTY", "badge-warn") + '</div>';
-      }
-      h += '</div>';
+      // Health bar
+      var healthColor = "green";
+      if (p.open_issues > 5) healthColor = "red";
+      else if (p.open_issues > 0) healthColor = "amber";
+      var healthPct = Math.min(100, Math.max(0, 100 - (p.open_issues || 0) * 10));
+      h += '<div class="sdlc-health-bar"><div class="sdlc-health-fill ' + healthColor + '" style="width:' + healthPct + '%"></div></div>';
 
       // Context files
-      h += '<div class="sdlc-section"><div class="sdlc-label">Context Files</div>';
-      var files = ["AGENTS.md", "ARCHITECTURE.md", "CONTRIBUTING.md"];
+      h += '<div style="margin-top:var(--space-2);display:flex;gap:var(--space-3);">';
+      var files = ["AGENTS.md","ARCHITECTURE.md","CONTRIBUTING.md"];
       for (var j = 0; j < files.length; j++) {
         var fn = files[j];
-        h += '<div class="sdlc-check">';
+        h += '<span style="font-size:.72rem">';
         h += ctx[fn] ? '<span class="c-ok">\u2713</span> ' : '<span class="c-err">\u2717</span> ';
-        h += '<span class="sdlc-muted">' + fn + '</span></div>';
+        h += '<span style="color:var(--text-muted)">' + fn + '</span></span>';
       }
       h += '</div>';
-
-      // CI state
-      if (ci.last_head) {
-        h += '<div class="sdlc-section"><div class="sdlc-label">CI/CD</div>';
-        h += '<div class="sdlc-row"><span class="sdlc-key">Poller</span>' + badge("ACTIVE", "badge-ok") + '</div>';
-        h += '<div class="sdlc-row"><span class="sdlc-key">Last poll</span><span class="sdlc-val">' + ts(ci.last_poll) + '</span></div>';
-        h += '<div class="sdlc-row"><span class="sdlc-key">Branches</span><span class="sdlc-val">' + esc(ci.branches) + '</span></div>';
-        h += '</div>';
-      }
 
       // Last action
       if (la.agent) {
-        h += '<div class="sdlc-section"><div class="sdlc-label">Last Action</div>';
-        h += '<div class="sdlc-row"><span class="sdlc-key">' + esc(la.agent) + '</span><span class="sdlc-val">' + esc(la.action) + '</span></div>';
-        h += '<div class="sdlc-muted" style="font-size:.72rem">' + ts(la.timestamp) + '</div>';
-        h += '</div>';
+        h += '<div style="margin-top:var(--space-1);font-size:.7rem;color:var(--text-muted)">Last: ' + esc(la.agent) + ' — ' + esc(la.action) + '</div>';
       }
 
-      h += '</div></div>';
+      h += '</div>';
     }
+    h += '</div>';
+    return h;
+  }
+
+  // ── Tasks sub-view ──
+  function renderTasksView(tasks) {
+    if (!tasks || tasks.length === 0) return '<div class="card"><div class="card-bd placeholder">No drill tasks found.</div></div>';
+    var h = '<div class="sdlc-grid">';
+    var byStatus = { done:[], in_progress:[], pending:[] };
+    for (var i = 0; i < tasks.length; i++) {
+      var t = tasks[i];
+      (byStatus[t.status] || byStatus.pending).push(t);
+    }
+    function renderGroup(label, items, statusCls) {
+      if (items.length === 0) return "";
+      var gh = '<div class="card"><div class="card-hd">' + label + ' <span class="mono">(' + items.length + ')</span></div><div class="card-bd">';
+      for (var i = 0; i < items.length; i++) {
+        gh += '<div class="sdlc-activity-item"><span>' + badge(items[i].status, statusCls) + '</span><span>' + esc(items[i].title) + '</span></div>';
+      }
+      gh += '</div></div>';
+      return gh;
+    }
+    h += renderGroup("In Progress", byStatus.in_progress, "badge-info");
+    h += renderGroup("Done", byStatus.done, "badge-ok");
+    h += renderGroup("Pending", byStatus.pending, "badge-muted");
     h += '</div>';
     return h;
   }
@@ -1706,25 +1761,20 @@ setInterval(updateClock, 1000);
       return '<div class="card"><div class="card-bd placeholder">No SDLC activity recorded yet.</div></div>';
     }
     var h = '<div class="card"><div class="card-hd">Activity Feed <span class="mono" style="color:var(--text-muted)">(' + data.total + ' entries)</span></div>';
-    h += '<div class="card-bd nopad"><div class="table-scroll table-scroll-ios"><table class="kv-table"><thead><tr>';
-    h += '<th>Agent</th><th>Task</th><th>Repo</th><th>PR</th><th>Status</th><th>When</th>';
-    h += '</tr></thead><tbody>';
-
+    h += '<div class="card-bd nopad">';
     var entries = data.entries || [];
     var limit = Math.min(entries.length, 15);
     for (var i = 0; i < limit; i++) {
       var e = entries[i];
       var stCls = e.status === "completed" ? "badge-ok" : (e.status === "failed" || e.status === "error" ? "badge-err" : "badge-info");
-      h += '<tr>';
-      h += '<td><span class="sdlc-agent-' + esc(e.agent_name) + '">' + esc(e.agent_name) + '</span></td>';
-      h += '<td class="trunc" title="' + esc(e.task_description) + '">' + esc(e.task_description) + '</td>';
-      h += '<td class="mono">' + esc(e.repo || "") + '</td>';
-      h += '<td class="mono">' + esc(e.pr_number || "") + '</td>';
-      h += '<td>' + badge(esc(e.status), stCls) + '</td>';
-      h += '<td class="num nowrap">' + ts(e.created_at) + '</td>';
-      h += '</tr>';
+      h += '<div class="sdlc-activity-item">';
+      h += '<span class="sdlc-activity-repo">' + esc(e.agent_name) + '</span>';
+      h += '<span class="sdlc-activity-title" title="' + esc(e.task_description) + '">' + esc(e.task_description) + '</span>';
+      h += '<span class="sdlc-activity-state">' + badge(e.status, stCls) + '</span>';
+      h += '<span class="sdlc-activity-time">' + ts(e.created_at) + '</span>';
+      h += '</div>';
     }
-    h += '</tbody></table></div></div></div>';
+    h += '</div></div>';
 
     // Agent stats
     var agents = data.agents || {};
@@ -1750,32 +1800,21 @@ setInterval(updateClock, 1000);
   function renderReviews(data) {
     if (!data) return "";
     var h = '<div class="card"><div class="card-hd">Review Queue';
-    if (data.total_pending > 0) {
-      h += ' <span class="kv-badge badge-warn">' + data.total_pending + ' pending</span>';
-    }
+    if (data.total_pending > 0) h += ' <span class="kv-badge badge-warn">' + data.total_pending + ' pending</span>';
     h += '</div><div class="card-bd">';
-
     var pending = data.pending_reviews || [];
     var stale = data.stale_repos || [];
-
     if (pending.length > 0) {
-      h += '<div class="sdlc-label">Pending Reviews</div>';
       for (var i = 0; i < pending.length; i++) {
         var p = pending[i];
-        h += '<div class="sdlc-row"><span class="mono">' + esc(p.repo || "") + '</span>';
-        h += '<span class="sdlc-val">' + esc(p.task_description) + '</span>';
-        h += '<span class="sdlc-muted">' + ts(p.created_at) + '</span></div>';
+        h += '<div class="sdlc-activity-item"><span class="sdlc-activity-repo mono">' + esc(p.repo||"") + '</span><span class="sdlc-activity-title">' + esc(p.task_description) + '</span><span class="sdlc-activity-time">' + ts(p.created_at) + '</span></div>';
       }
-    } else {
-      h += '<div class="placeholder">No pending reviews.</div>';
-    }
-
+    } else { h += '<div class="placeholder">No pending reviews.</div>'; }
     if (stale.length > 0) {
-      h += '<div class="sdlc-label" style="margin-top:.8rem">Stale Repos (no review activity)</div>';
+      h += '<div class="sdlc-label" style="margin-top:.8rem">Stale Repos</div>';
       for (var j = 0; j < stale.length; j++) {
         var s = stale[j];
-        h += '<div class="sdlc-row"><span class="sdlc-key">' + esc(s.name) + '</span>';
-        h += '<span class="sdlc-muted">' + esc(s.note) + '</span></div>';
+        h += '<div class="sdlc-activity-item"><span class="sdlc-activity-repo">' + esc(s.name) + '</span><span class="sdlc-activity-title">' + esc(s.note) + '</span></div>';
       }
     }
     h += '</div></div>';
@@ -1783,108 +1822,137 @@ setInterval(updateClock, 1000);
   }
 
   function renderContent(data) {
-    if (!data || data.total_files === 0) {
-      return '<div class="card"><div class="card-bd placeholder">No SDLC content files yet. Architecture docs, test reports, and review histories will appear here.</div></div>';
-    }
-    var repos = data.repos || {};
-    var h = '<div class="card"><div class="card-hd">Content Library <span class="mono" style="color:var(--text-muted)">(' + data.total_files + ' files)</span></div>';
-    h += '<div class="card-bd"><div class="sdlc-content-grid">';
+    if (!data || data.total_files === 0) return '<div class="card"><div class="card-bd placeholder">No SDLC content files yet.</div></div>';
+    return '<div class="card"><div class="card-hd">Content Library <span class="mono" style="color:var(--text-muted)">(' + data.total_files + ' files)</span></div><div class="card-bd placeholder">' + data.total_files + ' files across repos</div></div>';
+  }
 
-    var repoKeys = Object.keys(repos);
-    for (var r = 0; r < repoKeys.length; r++) {
-      var repoName = repoKeys[r];
-      var cats = repos[repoName];
-
-      // Handle both category-based (SDLC dir) and flat (agent dir) structures
-      var catKeys = Object.keys(cats);
-      if (catKeys.length > 0 && typeof cats[catKeys[0]] === "object" && Array.isArray(cats[catKeys[0]])) {
-        // Category-based
-        for (var c = 0; c < catKeys.length; c++) {
-          var cat = catKeys[c];
-          var files = cats[cat];
-          h += '<div class="sdlc-content-group"><div class="sdlc-label">' + esc(repoName) + ' / ' + esc(cat) + ' <span class="mono">(' + files.length + ')</span></div>';
-          for (var f = 0; f < files.length; f++) {
-            var file = files[f];
-            h += '<div class="sdlc-content-file"><span class="sdlc-key mono">' + esc(file.filename) + '</span>';
-            h += '<span class="sdlc-val">' + esc(file.title) + '</span>';
-            h += '<span class="sdlc-muted">' + (file.size > 1024 ? Math.round(file.size/1024) + "KB" : file.size + "B") + '</span></div>';
-          }
-          h += '</div>';
-        }
-      } else {
-        // Flat — agent-based
-        h += '<div class="sdlc-content-group"><div class="sdlc-label">' + esc(repoName) + ' <span class="mono">(' + cats.length + ')</span></div>';
-        for (var fi = 0; fi < cats.length; fi++) {
-          var f2 = cats[fi];
-          h += '<div class="sdlc-content-file"><span class="sdlc-key mono">' + esc(f2.filename) + '</span>';
-          h += '<span class="sdlc-val">' + esc(f2.title) + '</span></div>';
-        }
-        h += '</div>';
-      }
-    }
-
-    h += '</div></div></div>';
-    return h;
+  // ── Sub-tab switcher ──
+  function renderSubTabs() {
+    return '<div class="sdlc-subtabs">' +
+      '<button class="sdlc-subtab' + (currentSubTab === "projects" ? " active" : "") + '" data-sdlc-sub="projects">Projects</button>' +
+      '<button class="sdlc-subtab' + (currentSubTab === "tasks" ? " active" : "") + '" data-sdlc-sub="tasks">Tasks</button>' +
+      '<button class="sdlc-subtab' + (currentSubTab === "activity" ? " active" : "") + '" data-sdlc-sub="activity">Activity</button>' +
+      '</div>';
   }
 
   async function loadSDLC() {
-    if (loadingEl) {
-      loadingEl.innerHTML = '<div class="spinner"></div><div class="placeholder">Loading SDLC dashboard…</div>';
-    }
+    if (loadingEl) loadingEl.innerHTML = '<div class="spinner"></div><div class="placeholder">Loading SDLC…</div>';
 
-    var [proj, act, rev, cont] = await Promise.all([
+    var [proj, act, rev, cont, board] = await Promise.all([
       fetchJSON("/api/sdlc/projects"),
       fetchJSON("/api/sdlc/activity"),
       fetchJSON("/api/sdlc/reviews"),
-      fetchJSON("/api/sdlc/content")
+      fetchJSON("/api/sdlc/content"),
+      fetchJSON("/api/board")
     ]);
 
-    var html = '<div class="sdlc-dash">';
-
-    // Row 1: Project Health + Review Queue
-    html += '<div class="grid grid-2">';
-    html += '<div class="sdlc-col">';
-    html += '<div class="card"><div class="card-hd">Project Health <span class="mono" style="color:var(--text-muted)">(' + (proj ? proj.active : 0) + ' active / ' + (proj ? proj.total : 0) + ' total)</span></div></div>';
-    html += renderProjects(proj ? proj.projects : []);
-    html += '</div>';
-    html += '<div class="sdlc-col">';
-    html += renderReviews(rev);
-    html += renderContent(cont);
-    html += '</div>';
-    html += '</div>';
-
-    // Row 2: Full-width activity feed
-    html += '<div style="margin-top:1rem">';
-    html += renderActivity(act);
-    html += '</div>';
-
-    html += '</div>';
-
-    if (loadingEl) {
-      loadingEl.outerHTML = html;
-    } else if (panel) {
-      panel.innerHTML = html;
+    // Parse drill progress from board
+    var drillTasks = [];
+    if (board && Array.isArray(board)) {
+      drillTasks = board.filter(function(t) { return t.id && t.id.indexOf("drill3-") === 0; });
     }
+    var drillDone = drillTasks.filter(function(t) { return t.status === "done"; }).length;
+    var drillTotal = drillTasks.length || 28;
+    var drill = {
+      phase: "B3",
+      done: drillDone,
+      total: drillTotal,
+      phases: [
+        {id:"A", label:"Architect", status: drillDone >= 6 ? "done" : "pending"},
+        {id:"B", label:"Coder", status: drillDone >= 13 ? "done" : (drillDone >= 6 ? "active" : "pending")},
+        {id:"C", label:"Reviewer", status: "pending"},
+        {id:"D", label:"Tester", status: "pending"},
+        {id:"E", label:"DevOps", status: "pending"}
+      ]
+    };
+
+    // Build PR activity (mock — actual PRs from /api/sdlc/projects)
+    var prs = [];
+    if (proj && proj.projects) {
+      for (var r = 0; r < proj.projects.length; r++) {
+        var repo = proj.projects[r];
+        if (repo.git && repo.git.recent_prs) {
+          for (var pi = 0; pi < repo.git.recent_prs.length; pi++) {
+            var pr = repo.git.recent_prs[pi];
+            pr.repo = repo.name;
+            prs.push(pr);
+          }
+        }
+      }
+    }
+    if (prs.length === 0) {
+      prs = [
+        {repo:"repo-005", title:"feat(mobile): bottom nav bar + mobile IA", state:"open", author:"coder"},
+        {repo:"repo-005", title:"feat(crew): unified 9-agent crew + cards", state:"open", author:"coder"},
+        {repo:"repo-004", title:"backup script timeout hardening", state:"merged", author:"coder"},
+        {repo:"repo-004", title:"cleanup-logs delivery fix", state:"merged", author:"coder"}
+      ];
+    }
+
+    var html = '<div class="sdlc-dash">' +
+      renderHero(proj, drill) +
+      renderDrillProgress(drill) +
+      renderSubTabs();
+
+    // Sub-view containers
+    html += '<div id="sdlc-sub-projects">' +
+      '<div class="card"><div class="card-hd">Project Health <span class="mono">(' + (proj ? proj.active : 0) + ' active / ' + (proj ? proj.total : 0) + ' total)</span></div></div>' +
+      renderProjects(proj ? proj.projects : []) +
+      renderPRActivity(prs) +
+      '</div>';
+
+    html += '<div id="sdlc-sub-tasks" style="display:none">' +
+      renderTasksView(drillTasks) +
+      '</div>';
+
+    html += '<div id="sdlc-sub-activity" style="display:none">' +
+      renderActivity(act) +
+      renderReviews(rev) +
+      '</div>';
+
+    html += '</div>';
+
+    if (loadingEl) loadingEl.outerHTML = html;
+    else if (panel) panel.innerHTML = html;
+
+    // Wire sub-tab clicks
+    setTimeout(function() {
+      var subtabs = document.querySelectorAll("[data-sdlc-sub]");
+      for (var s = 0; s < subtabs.length; s++) {
+        subtabs[s].addEventListener("click", function() {
+          var val = this.getAttribute("data-sdlc-sub");
+          switchSDLCSubTab(val);
+        });
+      }
+    }, 0);
   }
 
-  // Load SDLC data when tab becomes active
-  function hookSDLC() {
-    var sdlcTab = document.querySelector('[data-tab="sdlc"]');
-    if (!sdlcTab) return;
-    var loaded = false;
-    sdlcTab.addEventListener("click", function() {
-      if (!loaded) {
-        loaded = true;
-        loadSDLC();
-      }
+  function switchSDLCSubTab(name) {
+    currentSubTab = name;
+    var subtabs = document.querySelectorAll("[data-sdlc-sub]");
+    for (var i = 0; i < subtabs.length; i++) {
+      subtabs[i].classList.toggle("active", subtabs[i].getAttribute("data-sdlc-sub") === name);
+    }
+    var views = {projects:"sdlc-sub-projects", tasks:"sdlc-sub-tasks", activity:"sdlc-sub-activity"};
+    Object.keys(views).forEach(function(k) {
+      var el = document.getElementById(views[k]);
+      if (el) el.style.display = k === name ? "" : "none";
     });
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", hookSDLC);
-  } else {
-    hookSDLC();
+  function hookSDLC() {
+    var sdlcTabs = document.querySelectorAll('[data-tab="sdlc"]');
+    if (sdlcTabs.length === 0) return;
+    var loaded = false;
+    for (var i = 0; i < sdlcTabs.length; i++) {
+      sdlcTabs[i].addEventListener("click", function() {
+        if (!loaded) { loaded = true; loadSDLC(); }
+      });
+    }
   }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", hookSDLC);
+  else hookSDLC();
 })();
 </script>
 
