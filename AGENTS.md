@@ -28,9 +28,9 @@ Mobile-first reorganization of AgentOS Mission Control dashboard. Two co-equal c
 |------|-------|----------|----------|
 | Architect | deepseek-v4-pro | deepseek | delegate_task |
 | Reviewer | deepseek-v4-pro | deepseek | delegate_task |
-| Coder | kimi-k2.7-code | kimi | hermes chat subprocess |
-| Tester | kimi-k2.7-code | kimi | hermes chat subprocess |
-| DevOps | kimi-k2.7-code | kimi | hermes chat subprocess |
+| Coder | kimi-k2.6 | kimi | hermes chat subprocess |
+| Tester | kimi-k2.6 | kimi | hermes chat subprocess |
+| DevOps | kimi-k2.6 | kimi | hermes chat subprocess |
 
 ## Dispatching from this repo
 ```bash
