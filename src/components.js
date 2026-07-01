@@ -247,3 +247,117 @@ function DataPath(props) {
   }
   return '<' + tag + attrStr + '>' + content + '</' + tag + '>';
 }
+
+// ══════════════════════════════════════════════════════════
+// Phase B2 — Unified crew + card components
+// ══════════════════════════════════════════════════════════
+
+// ── AgentCard — compact agent card for Mission Control / SDLC crews
+// Props: { name, role, crew, status, model, last_task, last_task_time, dispatch_cmd }
+function AgentCard(props) {
+  var name = props.name || "?";
+  var role = props.role || "";
+  var crew = props.crew || "mc";
+  var status = (props.status || "unknown").toLowerCase();
+  var model = props.model || "—";
+  var lastTask = props.last_task || "No tasks yet";
+  var lastTime = props.last_task_time || "";
+  var dispatchCmd = props.dispatch_cmd || "";
+
+  var statusMap = {
+    active: "var(--status-active)",
+    online: "var(--status-active)",
+    ok: "var(--status-active)",
+    running: "var(--status-active)",
+    healthy: "var(--status-active)",
+    completed: "var(--status-active)",
+    idle: "var(--status-idle)",
+    warn: "var(--status-warning)",
+    warning: "var(--status-warning)",
+    pending: "var(--status-warning)",
+    degraded: "var(--status-warning)",
+    dormant: "var(--status-dormant)",
+    offline: "var(--status-dormant)",
+    unknown: "var(--status-dormant)",
+    error: "var(--status-err-text)",
+    failed: "var(--status-err-text)",
+    down: "var(--status-err-text)"
+  };
+  var dotColor = statusMap[status] || "var(--status-dormant)";
+
+  var crewKey = crew.toLowerCase() === "sdlc" ? "sdlc" : "mc";
+  var roleIcon = role.split(/\s+/)[0].toLowerCase().replace(/[^a-z]/g, "") || "agent";
+
+  var cmdHtml = "";
+  if (dispatchCmd) {
+    cmdHtml = '<div class="agent-card-cmd" style="margin-top:var(--space-2);font:400 var(--font-size-xs) var(--font-mono);color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="' + dispatchCmd + '">↳ ' + dispatchCmd + '</div>';
+  }
+
+  return '<div class="agent-card crew-' + crewKey + ' status-' + status + '" data-crew="' + crewKey + '" data-agent="' + name.toLowerCase().replace(/\s+/g, "-") + '">' +
+    '<div class="agent-card-top">' +
+      '<div class="agent-card-identity">' +
+        '<div class="agent-card-icon">' + roleIcon.charAt(0).toUpperCase() + '</div>' +
+        '<div class="agent-card-meta">' +
+          '<div class="agent-card-name">' + name + '</div>' +
+          '<div class="agent-card-role">' + role + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="agent-card-status" title="' + status + '">' +
+        '<span class="agent-card-dot" style="background:' + dotColor + ';"></span>' +
+        '<span class="agent-card-status-text">' + status + '</span>' +
+      '</div>' +
+    '</div>' +
+    '<div class="agent-card-divider"></div>' +
+    '<div class="agent-card-body">' +
+      '<div class="agent-card-task">' + lastTask + '</div>' +
+      '<div class="agent-card-row">' +
+        '<span class="agent-card-label">Model</span>' +
+        '<span class="agent-card-model" title="' + model + '">' + model + '</span>' +
+      '</div>' +
+      '<div class="agent-card-row">' +
+        '<span class="agent-card-label">Last seen</span>' +
+        '<span class="agent-card-time">' + Timestamp({ iso: lastTime }) + '</span>' +
+      '</div>' +
+    '</div>' +
+    cmdHtml +
+  '</div>';
+}
+
+// ── DataCard — converts a single table row into a vertical mobile card
+// Props: { row: [val1, val2, ...], columns: ["Label 1", "Label 2", ...] }
+function DataCard(props) {
+  var row = props.row || [];
+  var columns = props.columns || [];
+  var html = '<div class="data-card">';
+  for (var i = 0; i < columns.length; i++) {
+    var val = row[i] != null ? row[i] : "—";
+    html += '<div class="data-card-row">' +
+      '<div class="data-card-label">' + columns[i] + '</div>' +
+      '<div class="data-card-value">' + val + '</div>' +
+    '</div>';
+  }
+  html += '</div>';
+  return html;
+}
+
+// ── ResponsiveTable — renders a desktop table + mobile data cards
+// Props: { headers: [...], rows: [...], opts: { monospace, compact, scrollable, maxHeight } }
+function ResponsiveTable(props) {
+  var headers = props.headers || [];
+  var rows = props.rows || [];
+  var opts = props.opts || {};
+
+  var desktopTable = DataTable({ headers: headers, rows: rows, opts: opts });
+  var cards = '';
+  for (var r = 0; r < rows.length; r++) {
+    cards += DataCard({ row: rows[r], columns: headers });
+  }
+  if (rows.length === 0) {
+    cards = '<div class="data-card-empty">No data</div>';
+  }
+
+  return '<div class="responsive-table">' +
+    '<div class="responsive-table-desktop">' + desktopTable + '</div>' +
+    '<div class="responsive-table-mobile">' + cards + '</div>' +
+  '</div>';
+}
